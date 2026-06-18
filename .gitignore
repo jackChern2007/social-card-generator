@@ -1,0 +1,7 @@
+node_modules/
+output/*
+!output/.gitkeep
+input/*
+!input/.gitkeep
+.__check.js
+.DS_Store

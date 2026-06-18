@@ -1,0 +1,299 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Social Card Generator — 1200×630 OG / Twitter images</title>
+<style>
+  :root {
+    --bg: #0f1729;
+    --panel: #1a2540;
+    --panel-2: #223052;
+    --line: #324267;
+    --text: #e8eef9;
+    --muted: #9fb0d0;
+    --accent: #4f8cff;
+    --accent-2: #3acc8f;
+    --danger: #ff6b6b;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    line-height: 1.5;
+  }
+  header {
+    text-align: center;
+    padding: 32px 20px 8px;
+  }
+  header h1 { margin: 0 0 6px; font-size: 1.6rem; }
+  header p { margin: 0; color: var(--muted); font-size: 0.95rem; }
+  main { max-width: 920px; margin: 0 auto; padding: 20px; }
+
+  #drop {
+    border: 2px dashed var(--line);
+    border-radius: 14px;
+    background: var(--panel);
+    padding: 40px 20px;
+    text-align: center;
+    cursor: pointer;
+    transition: border-color .15s, background .15s;
+  }
+  #drop.drag { border-color: var(--accent); background: var(--panel-2); }
+  #drop strong { color: var(--accent); }
+  #drop small { display: block; color: var(--muted); margin-top: 8px; }
+  #fileInput { display: none; }
+
+  .controls {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 12px;
+    align-items: center;
+    margin: 18px 0 6px;
+  }
+  .controls label { color: var(--muted); font-size: .9rem; }
+  select, button {
+    font: inherit;
+    border-radius: 9px;
+    border: 1px solid var(--line);
+    background: var(--panel-2);
+    color: var(--text);
+    padding: 9px 14px;
+    cursor: pointer;
+  }
+  button.primary { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; }
+  button.ghost { background: transparent; }
+  button:disabled { opacity: .45; cursor: not-allowed; }
+
+  .cards { display: grid; gap: 16px; margin-top: 18px; }
+  .card {
+    background: var(--panel);
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    padding: 14px;
+    display: grid;
+    grid-template-columns: 200px 1fr;
+    gap: 14px;
+    align-items: center;
+  }
+  .card canvas {
+    width: 200px;
+    height: 105px;
+    border-radius: 6px;
+    background: #000;
+    display: block;
+  }
+  .card .meta { min-width: 0; }
+  .card .name-row { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; flex-wrap: wrap; }
+  .card .name-row input {
+    font: inherit;
+    background: var(--panel-2);
+    border: 1px solid var(--line);
+    color: var(--text);
+    border-radius: 7px;
+    padding: 6px 10px;
+    width: 160px;
+  }
+  .card .name-row .ext { color: var(--muted); font-size: .9rem; }
+  .card .stats { color: var(--muted); font-size: .85rem; margin: 0 0 10px; }
+  .card .stats b { color: var(--accent-2); }
+  .card .actions { display: flex; gap: 8px; flex-wrap: wrap; }
+  .card .remove { color: var(--danger); border-color: transparent; background: transparent; padding: 6px 8px; }
+  @media (max-width: 560px) {
+    .card { grid-template-columns: 1fr; }
+    .card canvas { width: 100%; height: auto; aspect-ratio: 1200/630; }
+  }
+
+  footer { text-align: center; color: var(--muted); font-size: .8rem; padding: 24px; }
+  footer code { background: var(--panel-2); padding: 2px 6px; border-radius: 5px; }
+  .hidden { display: none !important; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Social Card Generator</h1>
+  <p>Drop an image → get an exact <strong>1200 × 630</strong> Open Graph / Twitter card. Everything runs in your browser; nothing is uploaded.</p>
+</header>
+
+<main>
+  <div id="drop" role="button" tabindex="0" aria-label="Add images">
+    <strong>Click to choose images</strong> or drag &amp; drop them here
+    <small>PNG, JPG, WebP, GIF, AVIF · name each file after its page (home, about, services…)</small>
+  </div>
+  <input id="fileInput" type="file" accept="image/*" multiple />
+
+  <div class="controls hidden" id="controls">
+    <label for="fmt">Download format:</label>
+    <select id="fmt">
+      <option value="smaller" selected>Smaller of PNG / JPG (recommended)</option>
+      <option value="jpg">JPG only</option>
+      <option value="png">PNG only</option>
+    </select>
+    <button class="primary" id="downloadAll">Download all</button>
+    <button class="ghost" id="clearAll">Clear</button>
+  </div>
+
+  <div class="cards" id="cards"></div>
+</main>
+
+<footer>
+  Center-cropped to fill 1200×630 — aspect ratio preserved, no distortion. JPG quality 85.<br>
+  Reference it in your page head, e.g. <code>&lt;meta property="og:image" content="https://www.iconagility.com/og/home.jpg"&gt;</code>
+</footer>
+
+<script>
+const W = 1200, H = 630, JPEG_QUALITY = 0.85;
+
+const dropEl = document.getElementById('drop');
+const fileInput = document.getElementById('fileInput');
+const cardsEl = document.getElementById('cards');
+const controlsEl = document.getElementById('controls');
+const fmtEl = document.getElementById('fmt');
+
+let items = []; // { id, baseName, canvas, blobs:{png,jpg}, sizes:{png,jpg} }
+let nextId = 1;
+
+function fmtBytes(b) {
+  const kb = b / 1024;
+  return kb < 1024 ? kb.toFixed(1) + ' KB' : (kb / 1024).toFixed(2) + ' MB';
+}
+function sanitize(name) {
+  return name.toLowerCase().replace(/\.[^.]+$/, '').replace(/[^a-z0-9-_]+/g, '-').replace(/^-+|-+$/g, '') || 'card';
+}
+function canvasToBlob(canvas, type, quality) {
+  return new Promise(res => canvas.toBlob(res, type, quality));
+}
+
+// Replicates sharp fit:"cover", position:"centre".
+function drawCover(img, canvas) {
+  const ctx = canvas.getContext('2d');
+  ctx.clearRect(0, 0, W, H);
+  const scale = Math.max(W / img.width, H / img.height);
+  const dw = img.width * scale, dh = img.height * scale;
+  const dx = (W - dw) / 2, dy = (H - dh) / 2;
+  ctx.imageSmoothingEnabled = true;
+  ctx.imageSmoothingQuality = 'high';
+  ctx.drawImage(img, dx, dy, dw, dh);
+}
+
+async function addFile(file) {
+  if (!file.type.startsWith('image/')) return;
+  const url = URL.createObjectURL(file);
+  const img = await new Promise((res, rej) => {
+    const i = new Image();
+    i.onload = () => res(i);
+    i.onerror = rej;
+    i.src = url;
+  }).catch(() => null);
+  URL.revokeObjectURL(url);
+  if (!img) return;
+
+  const full = document.createElement('canvas');
+  full.width = W; full.height = H;
+  drawCover(img, full);
+
+  const [pngBlob, jpgBlob] = await Promise.all([
+    canvasToBlob(full, 'image/png'),
+    canvasToBlob(full, 'image/jpeg', JPEG_QUALITY),
+  ]);
+
+  const item = {
+    id: nextId++,
+    baseName: sanitize(file.name),
+    canvas: full,
+    blobs: { png: pngBlob, jpg: jpgBlob },
+    sizes: { png: pngBlob.size, jpg: jpgBlob.size },
+  };
+  items.push(item);
+  renderCard(item);
+  controlsEl.classList.remove('hidden');
+}
+
+function chosenFormat(item) {
+  const mode = fmtEl.value;
+  if (mode === 'jpg') return 'jpg';
+  if (mode === 'png') return 'png';
+  return item.sizes.jpg <= item.sizes.png ? 'jpg' : 'png';
+}
+
+function downloadItem(item) {
+  const ext = chosenFormat(item);
+  const blob = item.blobs[ext];
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = `${item.baseName}.${ext}`;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+}
+
+function renderCard(item) {
+  const card = document.createElement('div');
+  card.className = 'card';
+  card.dataset.id = item.id;
+
+  const preview = item.canvas.cloneNode(true);
+  preview.getContext('2d').drawImage(item.canvas, 0, 0);
+
+  const meta = document.createElement('div');
+  meta.className = 'meta';
+  meta.innerHTML = `
+    <div class="name-row">
+      <input type="text" value="${item.baseName}" aria-label="Page name" />
+    </div>
+    <p class="stats"></p>
+    <div class="actions">
+      <button class="primary dl">Download</button>
+      <button class="remove">Remove</button>
+    </div>`;
+
+  card.appendChild(preview);
+  card.appendChild(meta);
+  cardsEl.appendChild(card);
+
+  const nameInput = meta.querySelector('input');
+  const stats = meta.querySelector('.stats');
+  const updateStats = () => {
+    const ext = chosenFormat(item);
+    stats.innerHTML =
+      `${W}×${H} · PNG ${fmtBytes(item.sizes.png)} · JPG ${fmtBytes(item.sizes.jpg)} · ` +
+      `keeping <b>${item.baseName}.${ext}</b> (${fmtBytes(item.sizes[ext])})`;
+  };
+  updateStats();
+  fmtEl.addEventListener('change', updateStats);
+
+  nameInput.addEventListener('input', () => {
+    item.baseName = sanitize(nameInput.value);
+    updateStats();
+  });
+  meta.querySelector('.dl').addEventListener('click', () => downloadItem(item));
+  meta.querySelector('.remove').addEventListener('click', () => {
+    items = items.filter(i => i.id !== item.id);
+    card.remove();
+    if (!items.length) controlsEl.classList.add('hidden');
+  });
+}
+
+// Wiring
+dropEl.addEventListener('click', () => fileInput.click());
+dropEl.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); fileInput.click(); } });
+fileInput.addEventListener('change', e => { for (const f of e.target.files) addFile(f); fileInput.value = ''; });
+
+['dragenter', 'dragover'].forEach(ev =>
+  dropEl.addEventListener(ev, e => { e.preventDefault(); dropEl.classList.add('drag'); }));
+['dragleave', 'drop'].forEach(ev =>
+  dropEl.addEventListener(ev, e => { e.preventDefault(); dropEl.classList.remove('drag'); }));
+dropEl.addEventListener('drop', e => { for (const f of e.dataTransfer.files) addFile(f); });
+
+document.getElementById('downloadAll').addEventListener('click', () => {
+  items.forEach((item, i) => setTimeout(() => downloadItem(item), i * 250));
+});
+document.getElementById('clearAll').addEventListener('click', () => {
+  items = []; cardsEl.innerHTML = ''; controlsEl.classList.add('hidden');
+});
+</script>
+</body>
+</html>
